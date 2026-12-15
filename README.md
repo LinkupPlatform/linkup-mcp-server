@@ -237,6 +237,7 @@ Fetch and extract content from any webpage URL.
 
 **Parameters:**
 - `url` (required): The URL to fetch content from.
+- `mode` (optional, default `standard`): Set to `pro` for significantly higher success rates on hard-to-retrieve pages.
 - `renderJs` (optional, default `false`): Whether to render JavaScript content. Enable for dynamic pages that load content via JavaScript. Note: makes the request slower.
 - `extractImages` (optional, default `false`): Extract images found on the page and return them in a dedicated `images` field. Useful when you need a list of all images for further processing or analysis.
 - `includeRawHtml` (optional, default `false`): Include the page's raw HTML in a dedicated `rawHtml` field. Useful for custom HTML parsing, preserving specific formatting, or accessing elements that might be filtered out during standard content extraction.
