@@ -21,6 +21,12 @@ export function registerFetchTool(server: McpServer, apiKey: string) {
           .describe(
             'Define if the raw HTML of the page should be included in the response in a dedicated "rawHtml" field. This is useful when you need to perform custom HTML parsing, preserve specific formatting, or access elements that might be filtered out during the standard content extraction process.',
           ),
+        mode: z
+          .enum(['standard', 'pro'])
+          .default('standard')
+          .describe(
+            'Fetch mode. Use "pro" for significantly higher success rates on hard-to-retrieve pages, for example when a standard fetch failed.',
+          ),
         renderJs: z
           .boolean()
           .default(false)
@@ -31,11 +37,12 @@ export function registerFetchTool(server: McpServer, apiKey: string) {
       },
       title: 'Linkup page fetch',
     },
-    async ({ url, renderJs, includeRawHtml, extractImages }) => {
+    async ({ url, mode, renderJs, includeRawHtml, extractImages }) => {
       return safeExecuteLinkupMethod(apiKey, async client => {
         const results = await client.fetch({
           extractImages,
           includeRawHtml,
+          mode,
           renderJs,
           url,
         });
