@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { safeExecuteLinkupMethod } from '../client.js';
 
-export function registerResearchTool(server: McpServer, apiKey: string) {
+export function registerResearchTool(server: McpServer, apiKey: string, apiBaseUrl?: string) {
   server.registerTool(
     'linkup-research',
     {
@@ -55,32 +55,36 @@ export function registerResearchTool(server: McpServer, apiKey: string) {
       title: 'Linkup deep research (start task)',
     },
     async ({ query, includeDomains, excludeDomains, fromDate, toDate, mode, reasoningDepth }) => {
-      return safeExecuteLinkupMethod(apiKey, async client => {
-        const task = await client.research({
-          excludeDomains,
-          fromDate: fromDate ? new Date(fromDate) : undefined,
-          includeDomains,
-          mode,
-          outputType: 'sourcedAnswer',
-          query,
-          reasoningDepth,
-          toDate: toDate ? new Date(toDate) : undefined,
-        });
+      return safeExecuteLinkupMethod(
+        apiKey,
+        async client => {
+          const task = await client.research({
+            excludeDomains,
+            fromDate: fromDate ? new Date(fromDate) : undefined,
+            includeDomains,
+            mode,
+            outputType: 'sourcedAnswer',
+            query,
+            reasoningDepth,
+            toDate: toDate ? new Date(toDate) : undefined,
+          });
 
-        return {
-          content: [
-            {
-              text: JSON.stringify(task, null, 2),
-              type: 'text' as const,
-            },
-          ],
-        };
-      });
+          return {
+            content: [
+              {
+                text: JSON.stringify(task, null, 2),
+                type: 'text' as const,
+              },
+            ],
+          };
+        },
+        apiBaseUrl,
+      );
     },
   );
 }
 
-export function registerGetResearchTool(server: McpServer, apiKey: string) {
+export function registerGetResearchTool(server: McpServer, apiKey: string, apiBaseUrl?: string) {
   server.registerTool(
     'linkup-get-research',
     {
@@ -95,18 +99,22 @@ export function registerGetResearchTool(server: McpServer, apiKey: string) {
       title: 'Linkup research result (poll)',
     },
     async ({ id }) => {
-      return safeExecuteLinkupMethod(apiKey, async client => {
-        const task = await client.getResearch(id);
+      return safeExecuteLinkupMethod(
+        apiKey,
+        async client => {
+          const task = await client.getResearch(id);
 
-        return {
-          content: [
-            {
-              text: JSON.stringify(task, null, 2),
-              type: 'text' as const,
-            },
-          ],
-        };
-      });
+          return {
+            content: [
+              {
+                text: JSON.stringify(task, null, 2),
+                type: 'text' as const,
+              },
+            ],
+          };
+        },
+        apiBaseUrl,
+      );
     },
   );
 }

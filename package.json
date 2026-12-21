@@ -19,6 +19,7 @@
 		"prepare": "node .husky/install.mjs",
 		"prepack": "npm run build",
 		"prune": "knip",
+		"test": "tsx --test tests/*.test.ts",
 		"inspector": "npx @modelcontextprotocol/inspector node dist/stdio.js",
 		"build:mcpb": "bash mcpb/generate.sh",
 		"commitlint": "commitlint --edit",

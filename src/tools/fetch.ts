@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { safeExecuteLinkupMethod } from '../client.js';
 
-export function registerFetchTool(server: McpServer, apiKey: string) {
+export function registerFetchTool(server: McpServer, apiKey: string, apiBaseUrl?: string) {
   server.registerTool(
     'linkup-fetch',
     {
@@ -32,23 +32,27 @@ export function registerFetchTool(server: McpServer, apiKey: string) {
       title: 'Linkup page fetch',
     },
     async ({ url, renderJs, includeRawHtml, extractImages }) => {
-      return safeExecuteLinkupMethod(apiKey, async client => {
-        const results = await client.fetch({
-          extractImages,
-          includeRawHtml,
-          renderJs,
-          url,
-        });
+      return safeExecuteLinkupMethod(
+        apiKey,
+        async client => {
+          const results = await client.fetch({
+            extractImages,
+            includeRawHtml,
+            renderJs,
+            url,
+          });
 
-        return {
-          content: [
-            {
-              text: JSON.stringify(results, null, 2),
-              type: 'text' as const,
-            },
-          ],
-        };
-      });
+          return {
+            content: [
+              {
+                text: JSON.stringify(results, null, 2),
+                type: 'text' as const,
+              },
+            ],
+          };
+        },
+        apiBaseUrl,
+      );
     },
   );
 }
