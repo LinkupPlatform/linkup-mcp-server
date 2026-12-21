@@ -3,9 +3,10 @@ import type { SearchDepth } from 'linkup-sdk';
 import { z } from 'zod';
 import {
   type AuthMode,
-  executeLinkupSearch,
+  executeKeylessLinkupSearch,
   type RequestContext,
   type SearchRequestParams,
+  safeExecuteLinkupMethod,
 } from '../client.js';
 
 export const SEARCH_TOOL_NAME = 'linkup-search';
@@ -93,20 +94,40 @@ export async function runSearchTool(
   context: RequestContext,
 ) {
   const params = resolveSearchParams(input, context.mode);
-  const results = await executeLinkupSearch(apiKey, params, context);
 
-  if ('isError' in results) {
-    return results;
+  if (context.mode === 'keyless') {
+    const results = await executeKeylessLinkupSearch(apiKey, params, context);
+
+    if ('isError' in results) {
+      return results;
+    }
+
+    return {
+      content: [
+        {
+          text: JSON.stringify(results, null, 2),
+          type: 'text' as const,
+        },
+      ],
+    };
   }
 
-  return {
-    content: [
-      {
-        text: JSON.stringify(results, null, 2),
-        type: 'text' as const,
-      },
-    ],
-  };
+  return safeExecuteLinkupMethod(
+    apiKey,
+    async client => {
+      const results = await client.search(params);
+
+      return {
+        content: [
+          {
+            text: JSON.stringify(results, null, 2),
+            type: 'text' as const,
+          },
+        ],
+      };
+    },
+    context.apiBaseUrl,
+  );
 }
 
 export function registerSearchTool(server: McpServer, apiKey: string, context: RequestContext) {

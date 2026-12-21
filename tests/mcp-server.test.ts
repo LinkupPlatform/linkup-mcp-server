@@ -80,6 +80,19 @@ async function postMcp(
   });
 }
 
+async function parseSseJsonRpc(response: Response): Promise<JsonRpcResponse> {
+  assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
+  const raw = await response.text();
+  const dataLine = raw
+    .split('\n')
+    .map(line => line.trim())
+    .find(line => line.startsWith('data: '));
+
+  assert.ok(dataLine, `Expected SSE data line in response body, got: ${raw}`);
+
+  return JSON.parse(dataLine.slice('data: '.length)) as JsonRpcResponse;
+}
+
 describe('keyless and keyed MCP HTTP server', () => {
   let upstreamRequests: RecordedUpstreamRequest[] = [];
   let nextUpstreamHandler: UpstreamHandler | undefined;
@@ -212,12 +225,13 @@ describe('keyless and keyed MCP HTTP server', () => {
     );
 
     assert.equal(response.status, 200);
-    const body = (await response.json()) as JsonRpcResponse;
+    const body = await parseSseJsonRpc(response);
     assert.equal(body.result?.isError, undefined);
 
     assert.equal(upstreamRequests.length, 1);
     assert.equal(upstreamRequests[0]?.headers.authorization, `Bearer ${USER_API_KEY}`);
     assert.equal(upstreamRequests[0]?.headers['x-linkup-client-ip'], undefined);
+    assert.match(upstreamRequests[0]?.headers['user-agent'] ?? '', /^Linkup-JS-SDK\//);
     assert.deepEqual(upstreamRequests[0]?.body, {
       depth: 'deep',
       includeImages: true,
@@ -251,6 +265,8 @@ describe('keyless and keyed MCP HTTP server', () => {
     );
 
     assert.equal(response.status, 200);
+    const body = await parseSseJsonRpc(response);
+    assert.equal(body.result?.isError, undefined);
     assert.equal(upstreamRequests.length, 1);
     assert.equal(upstreamRequests[0]?.headers.authorization, `Bearer ${USER_API_KEY}`);
     assert.equal(upstreamRequests[0]?.body.depth, 'standard');
@@ -298,6 +314,7 @@ describe('keyless and keyed MCP HTTP server', () => {
       params: {},
     });
     assert.equal(keylessListResponse.status, 200);
+    assert.match(keylessListResponse.headers.get('content-type') ?? '', /application\/json/);
     const keylessListBody = (await keylessListResponse.json()) as JsonRpcResponse;
     assert.deepEqual(
       keylessListBody.result?.tools?.map(tool => tool.name),
@@ -319,7 +336,7 @@ describe('keyless and keyed MCP HTTP server', () => {
       },
     );
     assert.equal(keyedListResponse.status, 200);
-    const keyedListBody = (await keyedListResponse.json()) as JsonRpcResponse;
+    const keyedListBody = await parseSseJsonRpc(keyedListResponse);
     assert.deepEqual(keyedListBody.result?.tools?.map(tool => tool.name).sort(), [
       'linkup-fetch',
       'linkup-get-research',
@@ -610,7 +627,7 @@ describe('keyless and keyed MCP HTTP server', () => {
     assert.equal(upstreamRequests.length, 0);
   });
 
-  it('handles keyed 429 with and without Retry-After without returning keyless upgrade copy', async () => {
+  it('preserves main behavior on keyed 429 (SSE HTTP 200 MCP tool error via LinkupClient)', async () => {
     nextUpstreamHandler = (_req, res) => {
       res.writeHead(429, {
         'Content-Type': 'application/json',
@@ -645,10 +662,11 @@ describe('keyless and keyed MCP HTTP server', () => {
       },
     );
 
-    assert.equal(rateLimitedResponse.status, 429);
-    assert.equal(rateLimitedResponse.headers.get('retry-after'), '15');
-    const rateLimitedBody = (await rateLimitedResponse.json()) as JsonRpcResponse;
-    assert.equal(rateLimitedBody.error?.message, 'Keyed rate limit exceeded');
+    assert.equal(rateLimitedResponse.status, 200);
+    assert.equal(rateLimitedResponse.headers.get('retry-after'), null);
+    const rateLimitedBody = await parseSseJsonRpc(rateLimitedResponse);
+    assert.equal(rateLimitedBody.result?.isError, true);
+    assert.match(rateLimitedBody.result?.content?.[0]?.text ?? '', /Keyed rate limit exceeded/);
 
     nextUpstreamHandler = (_req, res) => {
       res.writeHead(429, {
@@ -684,7 +702,7 @@ describe('keyless and keyed MCP HTTP server', () => {
     );
 
     assert.equal(creditErrorResponse.status, 200);
-    const creditErrorBody = (await creditErrorResponse.json()) as JsonRpcResponse;
+    const creditErrorBody = await parseSseJsonRpc(creditErrorResponse);
     assert.equal(creditErrorBody.result?.isError, true);
     assert.match(creditErrorBody.result?.content?.[0]?.text ?? '', /You do not have enough credit/);
   });

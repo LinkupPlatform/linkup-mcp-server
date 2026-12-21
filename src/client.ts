@@ -7,6 +7,13 @@ export type RateLimitInfo = {
   retryAfter?: string;
 };
 
+type KeylessRequestContext = {
+  apiBaseUrl?: string;
+  clientIp?: string;
+  onRateLimit?: (info: RateLimitInfo) => void;
+  userAgent?: string;
+};
+
 export type RequestContext = {
   apiBaseUrl?: string;
   clientIp?: string;
@@ -65,10 +72,10 @@ export async function safeExecuteLinkupMethod<T>(
   }
 }
 
-export async function executeLinkupSearch(
+export async function executeKeylessLinkupSearch(
   apiKey: string,
   params: SearchRequestParams,
-  context: RequestContext,
+  context: KeylessRequestContext,
 ): Promise<SearchResults | ErrorResponse> {
   try {
     const baseUrl = context.apiBaseUrl
@@ -79,13 +86,11 @@ export async function executeLinkupSearch(
       'Content-Type': 'application/json',
     };
 
-    if (context.mode === 'keyless') {
-      if (context.clientIp) {
-        headers['X-Linkup-Client-IP'] = context.clientIp;
-      }
-      if (context.userAgent) {
-        headers['User-Agent'] = context.userAgent;
-      }
+    if (context.clientIp) {
+      headers['X-Linkup-Client-IP'] = context.clientIp;
+    }
+    if (context.userAgent) {
+      headers['User-Agent'] = context.userAgent;
     }
 
     const body: Record<string, unknown> = {
@@ -109,24 +114,11 @@ export async function executeLinkupSearch(
     if (response.status === 429) {
       const retryAfter = response.headers.get('retry-after')?.trim() || undefined;
 
-      if (context.mode === 'keyless') {
-        context.onRateLimit?.({
-          message: KEYLESS_RATE_LIMIT_MESSAGE,
-          retryAfter: retryAfter ?? DEFAULT_RETRY_AFTER_SECONDS,
-        });
-        return createToolErrorResponse(KEYLESS_RATE_LIMIT_MESSAGE);
-      }
-
-      const errorMessage = await extractApiErrorMessage(response);
-
-      if (retryAfter) {
-        context.onRateLimit?.({
-          message: errorMessage,
-          retryAfter,
-        });
-      }
-
-      return createErrorResponse(errorMessage);
+      context.onRateLimit?.({
+        message: KEYLESS_RATE_LIMIT_MESSAGE,
+        retryAfter: retryAfter ?? DEFAULT_RETRY_AFTER_SECONDS,
+      });
+      return createToolErrorResponse(KEYLESS_RATE_LIMIT_MESSAGE);
     }
 
     if (!response.ok) {

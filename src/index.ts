@@ -178,30 +178,40 @@ export function createApp(config: AppConfig = {}): Express {
         });
       }
 
-      const transport = new StreamableHTTPServerTransport({
-        enableJsonResponse: true,
-        sessionIdGenerator: undefined,
-      });
+      const isKeyless = apiKeyResolution.mode === 'keyless';
+      const transport = new StreamableHTTPServerTransport(
+        isKeyless
+          ? {
+              enableJsonResponse: true,
+              sessionIdGenerator: undefined,
+            }
+          : {
+              sessionIdGenerator: undefined,
+            },
+      );
 
       res.on('close', () => {
         void transport.close();
       });
 
-      let rateLimitInfo: RateLimitInfo | undefined;
       const apiBaseUrl = 'apiBaseUrl' in config ? config.apiBaseUrl : undefined;
-      const clientIp = apiKeyResolution.mode === 'keyless' ? extractClientIp(req) : undefined;
-      const userAgent =
-        apiKeyResolution.mode === 'keyless'
-          ? firstHeaderValue(req.headers['user-agent'])
-          : undefined;
 
-      const server = getServer(apiKeyResolution.apiKey, apiKeyResolution.mode, {
+      if (!isKeyless) {
+        const server = getServer(apiKeyResolution.apiKey, 'keyed', { apiBaseUrl });
+
+        await server.connect(transport);
+        await transport.handleRequest(req, res, req.body);
+        return;
+      }
+
+      let rateLimitInfo: RateLimitInfo | undefined;
+      const server = getServer(apiKeyResolution.apiKey, 'keyless', {
         apiBaseUrl,
-        clientIp,
+        clientIp: extractClientIp(req),
         onRateLimit: info => {
           rateLimitInfo = info;
         },
-        userAgent,
+        userAgent: firstHeaderValue(req.headers['user-agent']),
       });
 
       await server.connect(transport);
