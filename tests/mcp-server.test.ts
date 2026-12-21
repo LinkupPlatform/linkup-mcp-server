@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import http, { type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import type { Request } from 'express';
 import { KEYLESS_RATE_LIMIT_MESSAGE, resolveApiBaseUrl } from '../src/client.js';
-import { createApp, parseTrustProxy } from '../src/index.js';
+import { createApp, extractClientIp, parseTrustProxy } from '../src/index.js';
 import { KEYLESS_GATED_TOOL_ERROR } from '../src/server.js';
 
 type RecordedUpstreamRequest = {
@@ -204,8 +205,8 @@ describe('keyless and keyed MCP HTTP server', () => {
       {
         headers: {
           Authorization: `Bearer ${USER_API_KEY}`,
-          'CF-Connecting-IP': '198.51.100.42',
           'User-Agent': 'CustomClient/1.0',
+          'X-Client-IP': '198.51.100.42',
         },
       },
     );
@@ -434,17 +435,17 @@ describe('keyless and keyed MCP HTTP server', () => {
     }
   });
 
-  it('forwards X-Linkup-Client-IP (CF-Connecting-IP > X-Forwarded-For > req.ip) and User-Agent on keyless calls', async () => {
+  it('forwards X-Linkup-Client-IP (x-client-ip > req.ip / socket.remoteAddress) and User-Agent on keyless calls', async () => {
     upstreamRequests = [];
 
-    const cfResponse = await postMcp(
+    const gcpLbResponse = await postMcp(
       mcpServer.baseUrl,
       {
         id: 30,
         jsonrpc: '2.0',
         method: 'tools/call',
         params: {
-          arguments: { query: 'cf ip header test' },
+          arguments: { query: 'gcp x-client-ip header test' },
           name: 'linkup-search',
         },
       },
@@ -452,36 +453,38 @@ describe('keyless and keyed MCP HTTP server', () => {
         headers: {
           'CF-Connecting-IP': '198.51.100.10',
           'User-Agent': 'OpenCode/1.2.3',
-          'X-Forwarded-For': '203.0.113.5, 10.0.0.1',
+          'X-Client-IP': ' 203.0.113.42 ',
+          'X-Forwarded-For': '192.0.2.99, 10.0.0.1',
         },
       },
     );
-    assert.equal(cfResponse.status, 200);
-    assert.equal(upstreamRequests[0]?.headers['x-linkup-client-ip'], '198.51.100.10');
+    assert.equal(gcpLbResponse.status, 200);
+    assert.equal(upstreamRequests[0]?.headers['x-linkup-client-ip'], '203.0.113.42');
     assert.equal(upstreamRequests[0]?.headers['user-agent'], 'OpenCode/1.2.3');
 
     upstreamRequests = [];
 
-    const xffResponse = await postMcp(
+    const spoofedHeadersResponse = await postMcp(
       mcpServer.baseUrl,
       {
         id: 31,
         jsonrpc: '2.0',
         method: 'tools/call',
         params: {
-          arguments: { query: 'xff ip header test' },
+          arguments: { query: 'ignores spoofed cf and leftmost xff headers' },
           name: 'linkup-search',
         },
       },
       {
         headers: {
+          'CF-Connecting-IP': '198.51.100.10',
           'User-Agent': 'OpenCode/2.0.0',
           'X-Forwarded-For': '203.0.113.99, 10.0.0.2',
         },
       },
     );
-    assert.equal(xffResponse.status, 200);
-    assert.equal(upstreamRequests[0]?.headers['x-linkup-client-ip'], '203.0.113.99');
+    assert.equal(spoofedHeadersResponse.status, 200);
+    assert.equal(upstreamRequests[0]?.headers['x-linkup-client-ip'], '10.0.0.2');
     assert.equal(upstreamRequests[0]?.headers['user-agent'], 'OpenCode/2.0.0');
 
     upstreamRequests = [];
@@ -711,5 +714,38 @@ describe('configuration helpers', () => {
     assert.equal(parseTrustProxy('FALSE'), false);
     assert.equal(parseTrustProxy('2'), 2);
     assert.equal(parseTrustProxy('loopback, uniquelocal'), 'loopback, uniquelocal');
+  });
+
+  it('extracts client IP from x-client-ip first, then req.ip, then req.socket.remoteAddress', () => {
+    const withXClientIp = {
+      headers: {
+        'cf-connecting-ip': '198.51.100.1',
+        'x-client-ip': ' 203.0.113.7 ',
+        'x-forwarded-for': '192.0.2.50, 10.0.0.1',
+      },
+      ip: '10.0.0.1',
+      socket: { remoteAddress: '::ffff:127.0.0.1' },
+    } as unknown as Request;
+    assert.equal(extractClientIp(withXClientIp), '203.0.113.7');
+
+    const withReqIpFallback = {
+      headers: {
+        'cf-connecting-ip': '198.51.100.1',
+        'x-forwarded-for': '192.0.2.50, 10.0.0.1',
+      },
+      ip: '::ffff:10.0.0.1',
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as Request;
+    assert.equal(extractClientIp(withReqIpFallback), '10.0.0.1');
+
+    const withSocketFallback = {
+      headers: {
+        'cf-connecting-ip': '198.51.100.1',
+        'x-forwarded-for': '192.0.2.50',
+      },
+      ip: undefined,
+      socket: { remoteAddress: '::ffff:198.51.100.25' },
+    } as unknown as Request;
+    assert.equal(extractClientIp(withSocketFallback), '198.51.100.25');
   });
 });

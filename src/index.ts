@@ -55,25 +55,21 @@ export function parseTrustProxy(value: string | undefined): boolean | number | s
 }
 
 export function extractClientIp(req: Request): string | undefined {
-  const cfConnectingIp = firstHeaderValue(req.headers['cf-connecting-ip']);
+  const xClientIp = firstHeaderValue(req.headers['x-client-ip']);
 
-  if (cfConnectingIp) {
-    return normalizeIp(cfConnectingIp);
-  }
-
-  const forwardedFor = firstHeaderValue(req.headers['x-forwarded-for']);
-
-  if (forwardedFor) {
-    const firstForwardedIp = forwardedFor.split(',')[0]?.trim();
-
-    if (firstForwardedIp) {
-      return normalizeIp(firstForwardedIp);
-    }
+  if (xClientIp) {
+    return normalizeIp(xClientIp);
   }
 
   const reqIp = req.ip?.trim();
 
-  return reqIp ? normalizeIp(reqIp) : undefined;
+  if (reqIp) {
+    return normalizeIp(reqIp);
+  }
+
+  const remoteAddress = req.socket?.remoteAddress?.trim();
+
+  return remoteAddress ? normalizeIp(remoteAddress) : undefined;
 }
 
 export function resolveApiKey(
